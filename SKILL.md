@@ -62,7 +62,15 @@ Do not `#include <substrate.h>` in Logos files; Theos/Logos adds it in generated
 
 Send messages with **`[receiver message]`** / **`[receiver foo:bar]`** syntax. Do not use `objc_msgSend`, `objc_msgSendSuper`, or similar runtime send helpers for calls you can express as normal Objective-C.
 
-If a symbol is undeclared in the public SDK, add a **private header** or class/category `@interface` with the method, then call it with brackets. That keeps type checking and ARC rules; `objc_msgSend` needs manual casts, is easy to get wrong on arm64, and reads worse than idiomatic ObjC.
+If a method exists on the class but is missing from the headers, add it to that class's `@interface` in the private header, then call it with brackets. That keeps type checking and ARC rules; `objc_msgSend` needs manual casts, is easy to get wrong on arm64, and reads worse than idiomatic ObjC.
+
+A category `@interface` in the tweak is only for these cases:
+
+1. You can't or don't want to modify the headers.
+2. You need to declare a private method on a public SDK class whose header you do not own.
+3. You are adding a method that does not exist on the real class. Implement it with `%new` inside `%hook`, not as an empty category.
+
+Do not declare an existing app method as a tweak-local category when the private header can be updated.
 
 **Avoid:** `((void (*)(id, SEL, ...))objc_msgSend)(obj, @selector(foo), arg)` when `[obj foo:arg]` (after a proper declaration) works.
 
@@ -262,7 +270,7 @@ Note: `%hookf` is **not** supported with `generator=internal`. Pick the generato
 
 - One `%hook ClassName` block per class; multiple methods inside one block.
 - Split large tweaks with `%group` in separate Logos files when using [hook splitting](https://theos.dev/docs/logos-hook-splitting) (`%init` from a shared constructor); use `.x` unless that file needs `.xm` for C++/`MSHookIvar`.
-- Declare classes you hook in headers (`@interface`) or private headers; Logos does not replace the need for correct types at compile time.
+- Declare classes you hook in headers (`@interface`) or private headers; Logos does not replace the need for correct types at compile time. Methods that exist on the real class go on that class's interface in the private header. A tweak-local category is only for the three cases in "Objective-C messaging".
 - Use `logos_interface` / empty `@interface` in `.x` when you need typed calls to `%new` APIs from plain `.m` files.
 
 ## Filter plist (`.plist`)
@@ -289,7 +297,7 @@ Commit the XML source; let Theos optimize at package time.
 5. **Two `%init`s for the same `%group`** (e.g. one per `if`/`else` branch) — Logos rejects `re-%init`; use separate groups or one `%init` with computed `Class=expr` args.
 6. **Duplicate hooks** for the same class/method in one group — undefined behavior; merge blocks.
 7. **Using `%hookf` inside `%hook`** — `%hookf` is top-level (except inside `%group`).
-8. **`objc_msgSend` instead of `[obj msg]`** — declare the API and use bracket syntax.
+8. **`objc_msgSend` instead of `[obj msg]`** — declare the API and use bracket syntax. Put an existing app method on its private header, not a tweak-local category, unless you can't or don't want to modify that header.
 9. **`ivar_getOffset` / `object_getIvar` in tweak code** — use `MSHookIvar` when Substrate is linked.
 10. **Bare `%new` without type encoding** — use `%new(v@:)` (etc.) matching the method signature.
 11. **`MSFindSymbol(NULL, …)`** — use `MSFindSymbol(MSGetImageByName("/path/to/dylib"), "_symbol")`.
@@ -307,7 +315,7 @@ When writing or reviewing tweak code:
 - [ ] Default **`Tweak.x`** unless the file uses C++ or `MSHookIvar`; do not use `.xm` “just because”
 - [ ] Firmware / `%group` gates use **`IS_IOS_OR_NEWER`** (or `IS_IOS_BETWEEN`); `@available` only at public SDK call sites
 - [ ] No redundant `respondsToSelector:` where OS floor or `%group` already guarantees the API; runtime checks only where version checks are intentionally light
-- [ ] No `objc_msgSend` for normal calls; use `[receiver …]` with headers for private selectors
+- [ ] No `objc_msgSend` for normal calls; existing app methods are declared on the private header. A tweak-local category is only when headers can't or shouldn't be edited, the method is private on a public SDK class, or the method is new (`%new`)
 - [ ] Private ivar access in the tweak dylib uses `MSHookIvar`, not manual runtime offset/`object_getIvar` (runtime OK only in non-Substrate targets)
 - [ ] Filter **`.plist`** is XML in source; release binary conversion comes from **`make package FINALPACKAGE=1`**
 
