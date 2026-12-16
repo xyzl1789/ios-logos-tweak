@@ -23,6 +23,54 @@ The skill name in frontmatter is **`ios-logos-tweak`**. Keep **`reference.md`** 
 
 Other assistants: paste or import `SKILL.md`, or add the repo to whatever skills/rules path they support.
 
+### Example prompts
+
+Attach or name the skill, then ask in plain language. The agent should follow `SKILL.md` instead of inventing Substrate boilerplate.
+
+**Write a hook**
+
+```text
+Add a hook on SBLockScreenManager -lockScreenViewController:didCompleteTransitionWithCompletion:
+in Tweak.x. Call the original, then hide the clock. Keep it .x.
+```
+
+**Review an existing tweak**
+
+```text
+Review Tweak.xm against the skill. Point out manual MSHookMessageEx, objc_msgSend,
+respondsToSelector checks that the deployment target already makes unnecessary, and
+a second %init of the same %group.
+```
+
+**Choose the file type**
+
+```text
+This hook needs MSHookIvar for _contentView. Should this stay in Tweak.x or move
+to its own .xm? Leave the other hooks where they are.
+```
+
+**Gate hooks by iOS version**
+
+```text
+Only install the SpringBoard hooks on iOS 16 and newer. Use IS_IOS_OR_NEWER and
+one %group. Do not use @available for the %init decision.
+```
+
+**Match Xcode to the Makefile target**
+
+```text
+TARGET is iphone:clang:latest:7.0 and ARCHS includes armv7 and arm64e.
+Which Xcode should I build with so this still runs on those iOS versions?
+Theos only printed a warning.
+```
+
+**Fix a filter plist**
+
+```text
+MyTweak.plist is a binary plist. Convert the committed copy to XML and leave
+binary conversion to make package FINALPACKAGE=1.
+```
+
 ## Install
 
 Clone the **whole repository** (not only `SKILL.md`) into the skill folder for your tool. Replace `<repo-url>` with your Git remote.
