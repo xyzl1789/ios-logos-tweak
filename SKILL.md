@@ -1,6 +1,6 @@
 ---
 name: ios-logos-tweak
-description: Best practices for iOS jailbreak tweaks using Theos and Logos (%hook, %hookf, %new, %orig, %init). Prefer Logos and Substrate helpers (MSHookIvar) over manual hook/ivar runtime APIs. Covers firmware checks (IS_IOS_OR_NEWER vs @available vs respondsToSelector) and bracket messaging. Use when writing or reviewing .x/.xm tweak code, MobileSubstrate/libhooker hooks, swizzling, or Theos Tweak projects.
+description: Best practices for iOS jailbreak tweaks using Theos and Logos (%hook, %hookf, %new, %orig, %init). Prefer Logos and Substrate helpers (MSHookIvar) over manual hook/ivar runtime APIs. Covers firmware checks (IS_IOS_OR_NEWER vs @available vs respondsToSelector), which Xcode matches a deployment target, and bracket messaging. Use when writing or reviewing .x/.xm tweak code, MobileSubstrate/libhooker hooks, swizzling, or Theos Tweak projects.
 ---
 
 # iOS Logos Tweak Best Practices
@@ -254,6 +254,38 @@ if ([obj respondsToSelector:@selector(newStyleLayout)]) {
 - Stacking `respondsToSelector:`, `@available`, and `IS_IOS_OR_NEWER` on the same branch unless they guard different risks.
 - Using runtime checks instead of `%group` for **entire hook sets** that only apply on one OS.
 
+## Xcode vs the iOS versions in `TARGET`
+
+Theos **warns and still links**. It does not fail the build when the selected Xcode cannot produce a binary that runs on the deployment target. A clean `make` is not proof the package works on those iOS versions. Read `TARGET` (`iphone:clang:<sdk>:<deployment>`) and `ARCHS` before building or reviewing, and treat the warning as a real compatibility break.
+
+These are the only toolchain checks Theos prints:
+
+| What you are building | Xcode that matches | What a newer Xcode does |
+|---|---|---|
+| `arm64e` with deployment **below 14.0** | **Xcode 11.7** | clang 12 and newer emit the iOS 14 arm64e ABI. Theos warns that the toolchain can’t produce arm64e binaries for iOS earlier than 14.0. [arm64e deployment](https://theos.dev/docs/arm64e-deployment) |
+| `armv6`, `armv7`, or `armv7s` | **Xcode 26.6 or earlier** (still has `ld-classic`) | Xcode 27 removed `ld-classic` and ignores `-ld_classic`. `armv6` does not link. `armv7` / `armv7s` link without classic lazy binding and crash on older iOS (including iOS 5 and 6). Theos warns when the linker has no `ld-classic`. [32-bit deployment](https://theos.dev/docs/32-bit-deployment) |
+
+Pin one build without changing the selected Xcode for the whole machine. The `.app` path must not contain spaces:
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode-11.7.app/Contents/Developer make package
+DEVELOPER_DIR=/Applications/Xcode-26.6.app/Contents/Developer make package
+```
+
+If the package does not need the old slice, change the Makefile instead of keeping an old Xcode:
+
+```make
+# iOS 14+ only, current Xcode
+export TARGET = iphone:clang:latest:14.0
+export ARCHS = arm64 arm64e
+
+# 64-bit only, but still supporting iOS 11–13 (no arm64e on the old ABI)
+export TARGET = iphone:clang:latest:11.0
+export ARCHS = arm64
+```
+
+A new tweak from the default template is `iphone:clang:latest:7.0`, which still includes `armv7` and `arm64e`. On Xcode 12 or newer that warns for `arm64e`. On Xcode 27 it also warns for `armv7`.
+
 ## Other Logos tools (prefer over manual runtime)
 
 | Need | Logos / Substrate |
@@ -303,6 +335,7 @@ Commit the XML source; let Theos optimize at package time.
 11. **`MSFindSymbol(NULL, …)`** — use `MSFindSymbol(MSGetImageByName("/path/to/dylib"), "_symbol")`.
 12. **Binary filter `.plist` in git** — use XML in the repo; `FINALPACKAGE=1` bplist-converts on release.
 13. **`@available` to `%init` private hook groups** — use `IS_IOS_OR_NEWER` from `<version.h>`.
+14. **Treating a Theos Xcode warning as optional** — the build still succeeds. `arm64e` before iOS 14 needs Xcode 11.7. 32-bit archs need Xcode 26.6 or earlier.
 
 ## Review checklist
 
@@ -318,6 +351,7 @@ When writing or reviewing tweak code:
 - [ ] No `objc_msgSend` for normal calls; existing app methods are declared on the private header. A tweak-local category is only when headers can't or shouldn't be edited, the method is private on a public SDK class, or the method is new (`%new`)
 - [ ] Private ivar access in the tweak dylib uses `MSHookIvar`, not manual runtime offset/`object_getIvar` (runtime OK only in non-Substrate targets)
 - [ ] Filter **`.plist`** is XML in source; release binary conversion comes from **`make package FINALPACKAGE=1`**
+- [ ] Active Xcode matches `TARGET` and `ARCHS`. Theos only warns: Xcode 11.7 for `arm64e` before iOS 14, Xcode 26.6 or earlier for 32-bit. A successful link is not a runtime check.
 
 ## Additional resources
 
